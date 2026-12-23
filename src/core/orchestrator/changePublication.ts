@@ -4,6 +4,7 @@ import { contributesUpstream } from "@shared/contributions";
 import { contributorDisclosureLine } from "@shared/contributorDisclosure";
 import { forgeOf, hasChangeRequests } from "@shared/forge";
 import { overridePasses, softHoldWords } from "@shared/holds";
+import { isContributorReview } from "@shared/mergeReview";
 import {
   hostedPresentation,
   type LocalPresentationDestination,
@@ -23,7 +24,6 @@ import {
   ForgeError,
   ForgeWriteError,
   forkStoryForge,
-  isForkReview,
   isSignInForgeFailure,
   PresentationAroundError,
   presentationLines,
@@ -159,8 +159,10 @@ export class ChangePublication {
   ): Promise<{ revision?: number; said: string; fallback?: string }> {
     const said = (text: string) => ({ said: text });
     try {
-      const fork = this.options.tasks.get(taskId)?.delivery?.checkTarget;
-      if (!fork || !isForkReview(fork)) {
+      const task = this.options.tasks.get(taskId);
+      const target = task?.delivery?.checkTarget;
+      const fork = target && task && isContributorReview(target, task) ? target : undefined;
+      if (!fork) {
         const contribution = await this.options.prepareContribution?.(taskId);
         if (contribution) return said(contribution);
       }
@@ -180,11 +182,7 @@ export class ChangePublication {
       }
       // A story is prepared for the task's own project; a change opened in
       // another managed project carries its body instead (INF-2510).
-      const located = this.context.locate(
-        taskId,
-        "open",
-        fork && isForkReview(fork) ? "current" : "own",
-      );
+      const located = this.context.locate(taskId, "open", fork ? "current" : "own");
       if ("said" in located) return said(located.said);
       if (!this.options.presentations) return said("Saved change stories are unavailable.");
       try {
@@ -197,7 +195,7 @@ export class ChangePublication {
         // a recorded one that has closed is forgotten, as for any new task.
         if (
           !ledger &&
-          !(fork && isForkReview(fork)) &&
+          !fork &&
           hasChangeRequests(located.forge.kind) &&
           (await located.forge.changeFor(branch))
         )
@@ -223,9 +221,7 @@ export class ChangePublication {
                   origin,
                   current: () => this.context.approvedOrigin(taskId) === origin,
                   recover:
-                    !repo.contribution &&
-                    !located.record.delivery?.publicationOrigin &&
-                    !(fork && isForkReview(fork)),
+                    !repo.contribution && !located.record.delivery?.publicationOrigin && !fork,
                 },
               }
             : {}),
@@ -343,7 +339,8 @@ export class ChangePublication {
   ): Promise<string | undefined> {
     const record = this.options.tasks.get(taskId);
     const selected = record?.delivery?.checkTarget;
-    if (target === "current" && selected && isForkReview(selected)) return selected.branch;
+    if (target === "current" && selected && record && isContributorReview(selected, record))
+      return selected.branch;
     return record ? checkedOutBranch(this.options, record) : undefined;
   }
 
@@ -448,7 +445,7 @@ export class ChangePublication {
     if ("said" in located) throw new Error(located.said);
     if (!this.options.presentations) throw new Error("Saved change stories are unavailable.");
     const target = located.record.delivery?.checkTarget;
-    const fork = target && isForkReview(target) ? target : undefined;
+    const fork = target && isContributorReview(target, located.record) ? target : undefined;
     const forge = fork
       ? forkStoryForge(located.forge, fork, taskId, contributorDisclosureLine(located.repo))
       : located.forge;
@@ -560,10 +557,12 @@ export class ChangePublication {
    * `pr_opened` on the timeline, the label and link on the delivery facts.
    */
   async open(taskId: string, input: OpenChangeInput, selectedRequest?: number): Promise<string> {
-    const selected = this.options.tasks.get(taskId)?.delivery?.checkTarget;
+    const task = this.options.tasks.get(taskId);
+    const selected = task?.delivery?.checkTarget;
     if (
       selected &&
-      isForkReview(selected) &&
+      task &&
+      isContributorReview(selected, task) &&
       input.repository === undefined &&
       (input.branch === undefined || input.branch === selected.branch)
     ) {
@@ -733,7 +732,7 @@ export class ChangePublication {
         input.presentation !== undefined &&
         input.body === undefined &&
         this.options.presentations &&
-        !(selected && isForkReview(selected))
+        !(selected && isContributorReview(selected, record))
       ) {
         const carry = await this.carryStory(
           taskId,
@@ -1194,11 +1193,13 @@ export class ChangePublication {
    * a story.
    */
   currentStoryWords(taskId: string, checkedOut: string | undefined): string | undefined {
-    const target = this.options.tasks.get(taskId)?.delivery?.checkTarget;
+    const task = this.options.tasks.get(taskId);
+    const target = task?.delivery?.checkTarget;
     if (
       !checkedOut ||
+      !task ||
       !target ||
-      isForkReview(target) ||
+      isContributorReview(target, task) ||
       target.repoId ||
       target.branch === checkedOut
     )

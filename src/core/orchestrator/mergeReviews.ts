@@ -5,7 +5,11 @@ import { contributorDisclosureLine } from "@shared/contributorDisclosure";
 import { changeNumberLabel, forgeOf } from "@shared/forge";
 import { changePageUrl } from "@shared/forgeKinds";
 import { fixedHoldWords, overridePasses } from "@shared/holds";
-import type { AbsentChecksDeclaration, MergeReview } from "@shared/mergeReview";
+import {
+  type AbsentChecksDeclaration,
+  isContributorReview,
+  type MergeReview,
+} from "@shared/mergeReview";
 import { resolvedWorkBranch } from "@shared/workingBranch";
 import { NEVER_SENT_AGAIN } from "@shared/writeAsk";
 import { appTool } from "../axi/appToolWords";
@@ -15,7 +19,6 @@ import {
   type ForgeChange,
   type ForgePull,
   forkStoryForge,
-  isForkReview,
   isSignInForgeFailure,
   isTransientForgeFailure,
   whichIs,
@@ -149,7 +152,7 @@ export class MergeReviews {
       checks.text,
       `Merge review ${review.id} for ${changeNumberLabel(forge.kind, number)} at ${pull.headSha} into ${pull.base} on ${where}.`,
       selectedChangeWords(),
-      ...(isForkReview(review)
+      ...(isContributorReview(review, record)
         ? [
             `This change comes from a contributor's fork. Read its code before running it. Check out the reviewed commit unchanged, then ${appTool("prepare_change")} and ${appTool("open_change")} with presentation to publish the crew's story in a comment and the merged commit, keeping the contributor's description.`,
             "Offer this contributor change with asks_first on its merge effect: the captain's click authorizes merging this version. A later push needs a new review and a new click.",
@@ -831,8 +834,10 @@ export class MergeReviews {
     // later version a fork's approval reaches is the crew's update on the
     // contributor's branch, once a repair declaration the host checked
     // carried this review's approval to it (docs/forge.md, "A requested merge").
+    const task = this.options.tasks.get(taskId);
+    const contributor = isContributorReview(review, task ?? {});
     if (
-      isForkReview(review) &&
+      contributor &&
       guard &&
       guard.head !== review.headSha &&
       !this.carriedTo(taskId, review, guard.head)
@@ -927,7 +932,7 @@ export class MergeReviews {
         ok: false,
         text:
           guard && fresh.stop === "moved"
-            ? isForkReview(review)
+            ? contributor
               ? // i18n-exempt: served to the crewmate as check_change's answer
                 `Cannot merge: the pull request moved past the approved version. If the crew brought it up to date on the contributor's branch, declare that update with ${appTool("check_change")} conflictRepair; ${approvalOwner(guard.issuer)} approval is kept. A contributor's own later version needs a new review and a new click.`
               : `Cannot merge: the pull request moved past the approved version. Declare its repair with ${appTool("check_change")} conflictRepair; ${approvalOwner(guard.issuer)} approval is kept.`
@@ -975,7 +980,7 @@ export class MergeReviews {
     try {
       // The task's own pull request merges with its description, as the
       // finishing merge sends it.
-      if (!isForkReview(review) && change.branch === this.options.tasks.get(taskId)?.branch) {
+      if (!contributor && change.branch === task?.branch) {
         const own = await forge.changeFor(change.branch, whichIs(change));
         if (own && own.number === change.number) change = { ...change, body: own.body ?? "" };
       }
@@ -989,15 +994,13 @@ export class MergeReviews {
       const located = this.context.locate(taskId, "check", review);
       const disclosure = contributorDisclosureLine("said" in located ? undefined : located.repo);
       const storyForge =
-        isForkReview(review) && hasStory
-          ? forkStoryForge(forge, candidate, taskId, disclosure)
-          : forge;
+        contributor && hasStory ? forkStoryForge(forge, candidate, taskId, disclosure) : forge;
       const storied = await this.merges.withPublishedStory(taskId, storyForge, change, guard);
       if ("held" in storied) return { ok: false, stop: "guidance", text: storied.held };
       change = storied.change;
       const held = guard?.held?.();
       if (held) return { ok: false, stop: "guidance", text: held };
-      if (isForkReview(review)) {
+      if (contributor) {
         const last = await this.reread(candidate, async () => ({
           pull: await this.context.pullOf(forge, review.number),
           waited: 0,

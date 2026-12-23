@@ -1,6 +1,7 @@
 import { hasChangeRequests } from "@shared/forge";
+import { isContributorReview } from "@shared/mergeReview";
 import { hostedPresentation } from "@shared/presentationDestination";
-import { type Forge, type ForgePull, isForkReview } from "../forge";
+import type { Forge, ForgePull } from "../forge";
 import { currentChange } from "../storage/changeProjection";
 import type { TaskService } from "../tasks/taskService";
 import { numberLabel } from "./changeContext";
@@ -30,7 +31,7 @@ function storyPullNumber(
   const record = tasks.get(taskId);
   if (!record?.branch || !hasChangeRequests(forge.kind)) return undefined;
   const target = record.delivery?.checkTarget;
-  if (target && isForkReview(target)) return undefined;
+  if (target && isContributorReview(target, record)) return undefined;
   const current = currentChange(record.delivery, record.branch);
   if (current.number === undefined || current.branch !== branch) return undefined;
   const ledger = tasks.delivery.changePresentation(taskId, branch);

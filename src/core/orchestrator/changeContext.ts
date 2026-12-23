@@ -5,7 +5,7 @@ import { sameRequestLink } from "@shared/forge";
 import { changeRequestKind } from "@shared/forgeKinds";
 import { notSignedInText } from "@shared/forges";
 import { acceptedValidation } from "@shared/liveValidation";
-import { MERGE_REVIEW_CAP, type MergeReview } from "@shared/mergeReview";
+import { isContributorReview, MERGE_REVIEW_CAP, type MergeReview } from "@shared/mergeReview";
 import type { PullReview } from "@shared/pullReview";
 import { deliveryForRecord, opensPullRequest, type RepoView } from "@shared/repos";
 import type { CheckedOut, Unpushed } from "@shared/workCopies";
@@ -19,14 +19,7 @@ import { seatTool } from "../axi/appToolWords";
 import type { Batches } from "../batches/batches";
 import { fixBase } from "../batches/combine";
 import { declarationOf, heldVersions } from "../batches/line";
-import {
-  type Forge,
-  type ForgeChange,
-  ForgeError,
-  type ForgePull,
-  type ForgeRepo,
-  isForkReview,
-} from "../forge";
+import { type Forge, type ForgeChange, ForgeError, type ForgePull, type ForgeRepo } from "../forge";
 import type { StepRunner } from "../freeze/passSteps";
 import { currentChange, openedByTask, storyNumberOf } from "../storage/changeProjection";
 import type { TaskRecord } from "../storage/taskRecords";
@@ -415,7 +408,7 @@ export class ChangeContext {
       named,
       ...(record.delivery?.mergeReviews ?? []).filter((item) => item.id !== review.id),
     ].slice(0, MERGE_REVIEW_CAP);
-    const own = review.branch === record.branch && !isForkReview(review);
+    const own = review.branch === record.branch && !isContributorReview(review, record);
     this.options.tasks.delivery.recordPermissionRecords(record.id, {
       mergeReviews: kept,
       ...(own ? {} : { checkTarget: named }),
@@ -433,7 +426,7 @@ export class ChangeContext {
     const target = record.delivery?.checkTarget;
     const ledger = this.options.tasks.delivery.changePresentation(record.id, branch);
     const number =
-      (current.branch === branch && !(target && isForkReview(target))
+      (current.branch === branch && !(target && isContributorReview(target, record))
         ? current.number
         : undefined) ??
       (ledger && storyNumberOf(ledger)) ??

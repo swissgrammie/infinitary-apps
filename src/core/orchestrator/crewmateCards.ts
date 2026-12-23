@@ -20,7 +20,7 @@ import { fixedHoldWords, softHoldWords } from "@shared/holds";
 import { saidMark } from "@shared/i18n/said";
 import { runWithCarried } from "@shared/liveValidation";
 import { mergeActionsOf } from "@shared/mergeHeld";
-import { isForkReview, type MergeReview } from "@shared/mergeReview";
+import { isContributorReview, type MergeReview } from "@shared/mergeReview";
 import { hostedPresentation } from "@shared/presentationDestination";
 import { opensPullRequest, type RepoDelivery } from "@shared/repos";
 import type { Rigor } from "@shared/rigor";
@@ -1231,7 +1231,7 @@ export class CrewmateCards {
     const target = merge.review
       ? this.mergeReviewOf(taskId, merge.review)
       : record.delivery?.checkTarget;
-    if (target && (target.skips || isForkReview(target))) return false;
+    if (target && (target.skips || isContributorReview(target, record))) return false;
     const mode = merge.review ? "merge-pr" : this.host.mergeModeFor(taskId);
     return (
       this.host.settling.settle.mergeRefusal(record, mode, "app", merge.asksFirst, {

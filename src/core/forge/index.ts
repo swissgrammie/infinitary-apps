@@ -323,5 +323,4 @@ export function createForgeResolver(
   };
 }
 
-export { isForkReview } from "@shared/mergeReview";
 export { forkStoryForge } from "./forkStory";
